@@ -66,6 +66,7 @@
   .opened .gift { animation: none; }
   .opened .gift .lid { transform: translate(40px, -150px) rotate(35deg); opacity: 0; }
   .opened .gift .body { transition: opacity .6s .35s, transform .6s .35s; opacity: 0; transform: scale(.85); transform-box: fill-box; transform-origin: center; }
+  .loading .gift { animation: none; opacity: .55; filter: saturate(.7); }
   .tap { margin-top: 22px; font-size: 1.25rem; font-weight: 700; }
   .tap small { display: block; margin-top: 6px; font-size: .95rem; font-weight: 400; }
 
@@ -129,7 +130,7 @@
       </g>
     </svg>
   </button>
-  <div class="tap">Натисни подаръка<small class="muted">има нещо за теб 🎀</small></div>
+  <div class="tap" id="tap">Натисни подаръка<small class="muted">има нещо за теб 🎀</small></div>
 </section>
 
 <!-- 3. Съдържание -->
@@ -226,13 +227,24 @@ function buildContent(manifest) {
     wrap.appendChild(m);
   }
   if (!manifest.items.length) $("content").style.justifyContent = "center";
+  // подаръкът се отваря чак когато видеата са свалени -> пускат се сами, със звук
+  pendingVideos = manifest.items.filter(it => it.kind === "video").length;
+  const vidProgress = {};
+  const giftProgress = () => {
+    const vals = Object.values(vidProgress);
+    const p = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+    setGiftLoading(Math.round(p * 100));
+  };
+  if (pendingVideos) setGiftLoading(0);
+  const videoDone = () => { if (--pendingVideos <= 0) setGiftReady(); };
   for (const it of manifest.items) {
     const box = document.createElement("div");
     box.className = "item" + (it.kind === "video" ? " vid" : "");
     box.innerHTML = '<div class="spinner"></div><div class="progress muted"></div>';
     wrap.appendChild(box);
     const prog = box.querySelector(".progress");
-    const onProg = it.kind === "video" ? (p) => { prog.textContent = Math.round(p * 100) + "%"; } : null;
+    const onProg = it.kind === "video"
+      ? (p) => { prog.textContent = Math.round(p * 100) + "%"; vidProgress[it.file] = p; giftProgress(); } : null;
     fetchItem(it, onProg).then(buf => decrypt(aesKey, buf)).then(data => {
       box.innerHTML = "";
       if (it.kind === "text") {
@@ -248,14 +260,31 @@ function buildContent(manifest) {
         el.controls = true; el.playsInline = true; el.preload = "auto";
         el.setAttribute("playsinline", "");
         videos.push(el);
+        let done = false;
+        const ready = () => { if (!done) { done = true; videoDone(); } };
+        el.addEventListener("canplay", ready, { once: true });
+        setTimeout(ready, 2500); // резервно, ако браузърът не съобщи „canplay“
         if (revealed) startVideo(el);
       }
       else if (it.kind === "audio") { el = document.createElement("audio"); el.controls = true; }
       else { el = document.createElement("a"); el.href = url; el.download = it.name.split("/").pop(); el.textContent = "⬇ " + el.download; }
       if (it.kind !== "file") el.src = url;
       box.appendChild(el);
-    }).catch(() => { box.innerHTML = '<a class="muted">Файлът не можа да се зареди.</a>'; });
+    }).catch(() => {
+      box.innerHTML = '<a class="muted">Файлът не можа да се зареди.</a>';
+      if (it.kind === "video") videoDone();
+    });
   }
+}
+
+let pendingVideos = 0;
+function setGiftLoading(pct) {
+  $("giftScreen").classList.add("loading");
+  $("tap").innerHTML = 'Подаръкът се опакова…<small class="muted">' + pct + '%</small>';
+}
+function setGiftReady() {
+  $("giftScreen").classList.remove("loading");
+  $("tap").innerHTML = 'Натисни подаръка<small class="muted">има нещо за теб 🎀</small>';
 }
 
 function heartBurst() {
@@ -296,6 +325,10 @@ function startVideo(v) {
 $("giftBtn").addEventListener("click", () => {
   const scr = $("giftScreen");
   if (scr.classList.contains("opened")) return;
+  if (pendingVideos > 0) {  // още се сваля -> само леко поклащане
+    const g = $("giftBtn"); g.classList.remove("shake"); void g.offsetWidth; g.classList.add("shake");
+    return;
+  }
   scr.classList.add("opened");
   // „отключване“ на звука в рамките на натискането (нужно за iPhone)
   for (const v of videos) { const p = v.play(); if (p && p.then) p.then(() => v.pause()).catch(() => {}); else v.pause(); }
