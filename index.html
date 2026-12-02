@@ -341,7 +341,7 @@ $("giftBtn").addEventListener("click", () => {
 });
 
 qrKey = readQrKey();
-if (!qrKey || qrKey.length !== 32) note("🔒 Сканирай QR кода, за да отвориш изненадата.");
+if (!qrKey || (qrKey.length !== 16 && qrKey.length !== 32)) note("🔒 Сканирай QR кода, за да отвориш изненадата.");
 else { show("lock"); }
 </script>
 </body>
