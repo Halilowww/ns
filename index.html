@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="bg">
+<html lang="bg" class="wait">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,6 +14,7 @@
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; min-height: 100%; }
+  html.wait { background: #fff; } html.wait body { display: none; } /* празна страница, докато се провери кодът */
   body {
     min-height: 100vh;
     /* лека дантелена мрежа с малки цветчета + червеникав градиент */
@@ -340,9 +341,27 @@ $("giftBtn").addEventListener("click", () => {
   }, 1000);
 });
 
+// Само актуалният QR код отваря страницата. data/id.txt = „отпечатък“ (SHA-256) на ключа
+// от build.py; стар/чужд/липсващ код -> напълно празна бяла страница.
+async function keyIsCurrent() {
+  if (!qrKey || qrKey.length < 16) return false;
+  let want;
+  try {
+    const r = await fetch("data/id.txt", { cache: "no-cache" });
+    if (!r.ok) return true;            // няма id.txt (не е качен) -> не блокираме
+    want = (await r.text()).trim();
+  } catch (e) { return true; }         // мрежова грешка -> не блокираме
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", qrKey));
+  const hex = Array.from(h, b => b.toString(16).padStart(2, "0")).join("");
+  return !want || hex.startsWith(want);
+}
+
 qrKey = readQrKey();
-if (!qrKey || (qrKey.length !== 16 && qrKey.length !== 32)) note("🔒 Сканирай QR кода, за да отвориш изненадата.");
-else { show("lock"); }
+keyIsCurrent().then((ok) => {
+  if (!ok) { document.title = "\u200b"; document.body.innerHTML = ""; return; }
+  show("lock");
+  document.documentElement.classList.remove("wait");
+});
 </script>
 </body>
 </html>
